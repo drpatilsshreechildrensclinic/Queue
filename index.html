@@ -87,6 +87,15 @@
 </style>
 </head>
 <body>
+<div id="display-login" style="display:none;position:fixed;inset:0;z-index:9999;background:#EFF6FF;align-items:center;justify-content:center;font-family:inherit">
+  <div style="background:#fff;border:1px solid #DBEAFE;border-radius:16px;padding:32px 36px;box-shadow:0 10px 30px rgba(37,99,235,.12);width:min(360px,90vw);text-align:center">
+    <div style="font-size:20px;font-weight:800;color:#1E3A8A;margin-bottom:6px">Queue Display</div>
+    <div style="font-size:13px;color:#64748B;margin-bottom:18px">Display चा password टाका (फक्त एकदाच)</div>
+    <input id="dl-pass" type="password" placeholder="Password" onkeydown="if(event.key==='Enter')displayLogin()" style="width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid #CBD5E1;border-radius:10px;font-size:15px;margin-bottom:10px"/>
+    <div id="dl-err" style="color:#DC2626;font-size:13px;min-height:18px;margin-bottom:8px"></div>
+    <button id="dl-btn" onclick="displayLogin()" style="width:100%;padding:12px;border:0;border-radius:10px;background:#2563EB;color:#fff;font-size:15px;font-weight:700;cursor:pointer">Start Display</button>
+  </div>
+</div>
 
 <div class="stage">
   <div class="frame">
@@ -150,6 +159,7 @@
 <!-- Firebase -->
 <script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-app-compat.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-firestore-compat.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-auth-compat.min.js"></script>
 <script>
 window._fsReady = false;
 function initFirebase(){
@@ -168,11 +178,42 @@ function initFirebase(){
     window._fsdb = firebase.firestore();
     window._fsReady = true;
     console.log('Firebase ready');
-    startListeners();
+    startAfterAuth();
   }catch(e){ console.warn('Firebase init failed', e); }
 }
 if(document.readyState==='loading'){ document.addEventListener('DOMContentLoaded', initFirebase); }
 else{ initFirebase(); }
+
+// ═══ DISPLAY LOGIN (Firebase Auth) — TV वर एकदाच password टाकायचा ═══
+const DISPLAY_EMAIL = 'display@shreeclinic.app';
+let _listenersStarted = false;
+function startAfterAuth(){
+  if(!firebase.auth){ startListeners(); return; }
+  const auth = firebase.auth();
+  auth.onAuthStateChanged(user=>{
+    const ov = document.getElementById('display-login');
+    if(user){
+      ov.style.display='none';
+      if(!_listenersStarted){ _listenersStarted=true; startListeners(); }
+    } else {
+      ov.style.display='flex';
+      setTimeout(()=>document.getElementById('dl-pass').focus(),100);
+    }
+  });
+}
+async function displayLogin(){
+  const pass = document.getElementById('dl-pass').value;
+  const err = document.getElementById('dl-err');
+  const btn = document.getElementById('dl-btn');
+  err.textContent=''; btn.disabled=true; btn.textContent='...';
+  try{
+    const auth = firebase.auth();
+    await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+    await auth.signInWithEmailAndPassword(DISPLAY_EMAIL, pass);
+  }catch(e){
+    err.textContent = (e && e.code==='auth/network-request-failed') ? 'Internet नाही. पुन्हा प्रयत्न करा.' : 'चुकीचा password.';
+  }finally{ btn.disabled=false; btn.textContent='Start Display'; }
+}
 
 let _patientsCache = [];
 let _queueCache = [];
@@ -385,134 +426,6 @@ logoImg.onload = ()=>{ logoImg.style.display='block'; logoFallback.style.display
 </div>
 
 <!-- Firebase -->
-<script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-app-compat.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-firestore-compat.min.js"></script>
-<script>
-window._fsReady = false;
-function initFirebase(){
-  try{
-    if(typeof firebase === 'undefined'){ console.warn('Firebase SDK not loaded'); return; }
-    if(!firebase.apps.length){
-      firebase.initializeApp({
-        apiKey:"AIzaSyDOSiwoPL641ZzoSTW7BY4YlOI0Xyl57DM",
-        authDomain:"shree-childrens-clinic.firebaseapp.com",
-        projectId:"shree-childrens-clinic",
-        storageBucket:"shree-childrens-clinic.firebasestorage.app",
-        messagingSenderId:"730635581012",
-        appId:"1:730635581012:web:ac6ebe3500efb622abdfc1"
-      });
-    }
-    window._fsdb = firebase.firestore();
-    window._fsReady = true;
-    console.log('Firebase ready');
-    startListeners();
-  }catch(e){ console.warn('Firebase init failed', e); }
-}
-if(document.readyState==='loading'){ document.addEventListener('DOMContentLoaded', initFirebase); }
-else{ initFirebase(); }
-
-let _patientsCache = [];
-let _queueCache = [];
-
-function todayStr(){ return new Date().toISOString().slice(0,10); }
-
-function getP(pid){ return _patientsCache.find(p=>p.id===pid) || {name:'Unknown'}; }
-
-const TOKEN_COLORS = ['token-color-1','token-color-2','token-color-3','token-color-4','token-color-5','token-color-6'];
-
-function renderQueue(){
-  const today = todayStr();
-  const todayQueue = _queueCache.filter(q=>q.date===today);
-  const inConsult = todayQueue.filter(q=>q.status==='in-consultation');
-  const waiting = todayQueue.filter(q=>q.status==='waiting').sort((a,b)=>(a.tokenNo||0)-(b.tokenNo||0));
-
-  // Now serving
-  const nsBody = document.getElementById('now-serving-body');
-  if(inConsult.length){
-    const q = inConsult[0];
-    const p = getP(q.pid);
-    nsBody.innerHTML = `
-      <div class="ns-name">${p.name}</div>
-      <div class="ns-divider"><div class="line"></div><div class="dot"></div><div class="line"></div></div>
-      <div class="ns-token-label">TOKEN NUMBER</div>
-      <div class="ns-token-num">${q.tokenNo||'—'}</div>
-    `;
-  } else {
-    nsBody.innerHTML = `<div class="ns-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h7a2 2 0 002-2v-5"/><path d="M9 3a2 2 0 012-2h2a2 2 0 012 2v2H9V3z"/><line x1="7" y1="11" x2="13" y2="11"/><line x1="7" y1="15" x2="11" y2="15"/><circle cx="17" cy="17" r="3"/><line x1="19.5" y1="19.5" x2="22" y2="22"/></svg><div class="ns-empty-text">No active consultation</div></div>`;
-  }
-
-  // Next token + waiting list
-  const listEl = document.getElementById('waiting-list');
-
-  if(!waiting.length){
-    listEl.innerHTML = `<div class="waiting-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h7a2 2 0 002-2v-5"/><path d="M9 3a2 2 0 012-2h2a2 2 0 012 2v2H9V3z"/><line x1="7" y1="11" x2="13" y2="11"/><line x1="7" y1="15" x2="11" y2="15"/><circle cx="17" cy="17" r="3"/><line x1="19.5" y1="19.5" x2="22" y2="22"/></svg><div class="waiting-empty-text">Queue is empty</div></div>`;
-    return;
-  }
-
-  listEl.innerHTML = waiting.map((q,i)=>{
-    const p = getP(q.pid);
-    const colorClass = TOKEN_COLORS[i % TOKEN_COLORS.length];
-    return `<div class="waiting-row">
-      <div class="waiting-num ${colorClass}">${q.tokenNo||'—'}</div>
-      <div class="waiting-icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-      </div>
-      <div class="waiting-name">${p.name}</div>
-      <svg class="waiting-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
-    </div>`;
-  }).join('');
-}
-
-function startListeners(){
-  window._fsdb.collection('patients').onSnapshot(snap=>{
-    _patientsCache = snap.docs.map(d=>d.data());
-    renderQueue();
-  });
-  window._fsdb.collection('queue').onSnapshot(snap=>{
-    _queueCache = snap.docs.map(d=>d.data());
-    renderQueue();
-  });
-  // Settings (clinic name + logo)
-  window._fsdb.collection('settings').doc('rx_settings').get().then(doc=>{
-    if(!doc.exists) return;
-    try{
-      const s = JSON.parse(doc.data().value);
-      if(s.clinicName) document.getElementById('clinic-name').textContent = s.clinicName;
-    }catch(e){}
-  });
-
-  // Polling fallback every 5s
-  setInterval(async ()=>{
-    try{
-      const psnap = await window._fsdb.collection('patients').get();
-      _patientsCache = psnap.docs.map(d=>d.data());
-      const qsnap = await window._fsdb.collection('queue').get();
-      _queueCache = qsnap.docs.map(d=>d.data());
-      renderQueue();
-    }catch(e){}
-  }, 5000);
-}
-
-// Clock
-function updateClock(){
-  const now = new Date();
-  let h = now.getHours();
-  const m = String(now.getMinutes()).padStart(2,'0');
-  const ampm = h >= 12 ? 'PM' : 'AM';
-  h = h % 12; h = h ? h : 12;
-  document.getElementById('clock-time').textContent = `${h}:${m}`;
-  document.getElementById('clock-ampm').textContent = ampm;
-  document.getElementById('clock-date').textContent = now.toLocaleDateString('en-IN',{day:'2-digit',month:'long',year:'numeric',weekday:'long'});
-}
-updateClock();
-setInterval(updateClock, 1000*10);
-
-// Logo from localStorage-synced image element of main app — fallback used if not present
-const logoImg = document.getElementById('clinic-logo');
-const logoFallback = document.getElementById('logo-fallback');
-logoImg.onerror = ()=>{ logoImg.style.display='none'; logoFallback.style.display='flex'; };
-logoImg.onload = ()=>{ logoImg.style.display='block'; logoFallback.style.display='none'; };
-</script>
 </body>
 </html>
   .ns-divider{display:flex;align-items:center;gap:14px;margin:22px 0;width:60%}
@@ -616,134 +529,6 @@ logoImg.onload = ()=>{ logoImg.style.display='block'; logoFallback.style.display
 </div>
 
 <!-- Firebase -->
-<script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-app-compat.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-firestore-compat.min.js"></script>
-<script>
-window._fsReady = false;
-function initFirebase(){
-  try{
-    if(typeof firebase === 'undefined'){ console.warn('Firebase SDK not loaded'); return; }
-    if(!firebase.apps.length){
-      firebase.initializeApp({
-        apiKey:"AIzaSyDOSiwoPL641ZzoSTW7BY4YlOI0Xyl57DM",
-        authDomain:"shree-childrens-clinic.firebaseapp.com",
-        projectId:"shree-childrens-clinic",
-        storageBucket:"shree-childrens-clinic.firebasestorage.app",
-        messagingSenderId:"730635581012",
-        appId:"1:730635581012:web:ac6ebe3500efb622abdfc1"
-      });
-    }
-    window._fsdb = firebase.firestore();
-    window._fsReady = true;
-    console.log('Firebase ready');
-    startListeners();
-  }catch(e){ console.warn('Firebase init failed', e); }
-}
-if(document.readyState==='loading'){ document.addEventListener('DOMContentLoaded', initFirebase); }
-else{ initFirebase(); }
-
-let _patientsCache = [];
-let _queueCache = [];
-
-function todayStr(){ return new Date().toISOString().slice(0,10); }
-
-function getP(pid){ return _patientsCache.find(p=>p.id===pid) || {name:'Unknown'}; }
-
-const TOKEN_COLORS = ['token-color-1','token-color-2','token-color-3','token-color-4','token-color-5','token-color-6'];
-
-function renderQueue(){
-  const today = todayStr();
-  const todayQueue = _queueCache.filter(q=>q.date===today);
-  const inConsult = todayQueue.filter(q=>q.status==='in-consultation');
-  const waiting = todayQueue.filter(q=>q.status==='waiting').sort((a,b)=>(a.tokenNo||0)-(b.tokenNo||0));
-
-  // Now serving
-  const nsBody = document.getElementById('now-serving-body');
-  if(inConsult.length){
-    const q = inConsult[0];
-    const p = getP(q.pid);
-    nsBody.innerHTML = `
-      <div class="ns-name">${p.name}</div>
-      <div class="ns-divider"><div class="line"></div><div class="dot"></div><div class="line"></div></div>
-      <div class="ns-token-label">TOKEN NUMBER</div>
-      <div class="ns-token-num">${q.tokenNo||'—'}</div>
-    `;
-  } else {
-    nsBody.innerHTML = `<div class="ns-empty"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h7a2 2 0 002-2v-5"/><path d="M9 3a2 2 0 012-2h2a2 2 0 012 2v2H9V3z"/><line x1="7" y1="11" x2="13" y2="11"/><line x1="7" y1="15" x2="11" y2="15"/><circle cx="17" cy="17" r="3"/><line x1="19.5" y1="19.5" x2="22" y2="22"/></svg><div style="font-size:18px;font-weight:600;color:#94A3B8;margin-top:10px">No active consultation</div></div>`;
-  }
-
-  // Next token + waiting list
-  const listEl = document.getElementById('waiting-list');
-
-  if(!waiting.length){
-    listEl.innerHTML = `<div class="waiting-empty"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h7a2 2 0 002-2v-5"/><path d="M9 3a2 2 0 012-2h2a2 2 0 012 2v2H9V3z"/><line x1="7" y1="11" x2="13" y2="11"/><line x1="7" y1="15" x2="11" y2="15"/><circle cx="17" cy="17" r="3"/><line x1="19.5" y1="19.5" x2="22" y2="22"/></svg><div style="font-size:15px;font-weight:600;color:#94A3B8;margin-top:8px">Queue is empty</div></div>`;
-    return;
-  }
-
-  listEl.innerHTML = waiting.map((q,i)=>{
-    const p = getP(q.pid);
-    const colorClass = TOKEN_COLORS[i % TOKEN_COLORS.length];
-    return `<div class="waiting-row">
-      <div class="waiting-num ${colorClass}">${q.tokenNo||'—'}</div>
-      <div class="waiting-icon">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-      </div>
-      <div class="waiting-name">${p.name}</div>
-      <svg class="waiting-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
-    </div>`;
-  }).join('');
-}
-
-function startListeners(){
-  window._fsdb.collection('patients').onSnapshot(snap=>{
-    _patientsCache = snap.docs.map(d=>d.data());
-    renderQueue();
-  });
-  window._fsdb.collection('queue').onSnapshot(snap=>{
-    _queueCache = snap.docs.map(d=>d.data());
-    renderQueue();
-  });
-  // Settings (clinic name + logo)
-  window._fsdb.collection('settings').doc('rx_settings').get().then(doc=>{
-    if(!doc.exists) return;
-    try{
-      const s = JSON.parse(doc.data().value);
-      if(s.clinicName) document.getElementById('clinic-name').textContent = s.clinicName;
-    }catch(e){}
-  });
-
-  // Polling fallback every 5s
-  setInterval(async ()=>{
-    try{
-      const psnap = await window._fsdb.collection('patients').get();
-      _patientsCache = psnap.docs.map(d=>d.data());
-      const qsnap = await window._fsdb.collection('queue').get();
-      _queueCache = qsnap.docs.map(d=>d.data());
-      renderQueue();
-    }catch(e){}
-  }, 5000);
-}
-
-// Clock
-function updateClock(){
-  const now = new Date();
-  let h = now.getHours();
-  const m = String(now.getMinutes()).padStart(2,'0');
-  const ampm = h >= 12 ? 'PM' : 'AM';
-  h = h % 12; h = h ? h : 12;
-  document.getElementById('clock-time').textContent = `${h}:${m}`;
-  document.getElementById('clock-ampm').textContent = ampm;
-  document.getElementById('clock-date').textContent = now.toLocaleDateString('en-IN',{day:'2-digit',month:'long',year:'numeric',weekday:'long'});
-}
-updateClock();
-setInterval(updateClock, 1000*10);
-
-// Logo from localStorage-synced image element of main app — fallback used if not present
-const logoImg = document.getElementById('clinic-logo');
-const logoFallback = document.getElementById('logo-fallback');
-logoImg.onerror = ()=>{ logoImg.style.display='none'; logoFallback.style.display='flex'; };
-logoImg.onload = ()=>{ logoImg.style.display='block'; logoFallback.style.display='none'; };
-</script>
 </body>
 </html>
   .ns-divider{display:flex;align-items:center;gap:14px;margin:22px 0;width:60%}
@@ -847,134 +632,6 @@ logoImg.onload = ()=>{ logoImg.style.display='block'; logoFallback.style.display
 </div>
 
 <!-- Firebase -->
-<script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-app-compat.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-firestore-compat.min.js"></script>
-<script>
-window._fsReady = false;
-function initFirebase(){
-  try{
-    if(typeof firebase === 'undefined'){ console.warn('Firebase SDK not loaded'); return; }
-    if(!firebase.apps.length){
-      firebase.initializeApp({
-        apiKey:"AIzaSyDOSiwoPL641ZzoSTW7BY4YlOI0Xyl57DM",
-        authDomain:"shree-childrens-clinic.firebaseapp.com",
-        projectId:"shree-childrens-clinic",
-        storageBucket:"shree-childrens-clinic.firebasestorage.app",
-        messagingSenderId:"730635581012",
-        appId:"1:730635581012:web:ac6ebe3500efb622abdfc1"
-      });
-    }
-    window._fsdb = firebase.firestore();
-    window._fsReady = true;
-    console.log('Firebase ready');
-    startListeners();
-  }catch(e){ console.warn('Firebase init failed', e); }
-}
-if(document.readyState==='loading'){ document.addEventListener('DOMContentLoaded', initFirebase); }
-else{ initFirebase(); }
-
-let _patientsCache = [];
-let _queueCache = [];
-
-function todayStr(){ return new Date().toISOString().slice(0,10); }
-
-function getP(pid){ return _patientsCache.find(p=>p.id===pid) || {name:'Unknown'}; }
-
-const TOKEN_COLORS = ['token-color-1','token-color-2','token-color-3','token-color-4','token-color-5','token-color-6'];
-
-function renderQueue(){
-  const today = todayStr();
-  const todayQueue = _queueCache.filter(q=>q.date===today);
-  const inConsult = todayQueue.filter(q=>q.status==='in-consultation');
-  const waiting = todayQueue.filter(q=>q.status==='waiting').sort((a,b)=>(a.tokenNo||0)-(b.tokenNo||0));
-
-  // Now serving
-  const nsBody = document.getElementById('now-serving-body');
-  if(inConsult.length){
-    const q = inConsult[0];
-    const p = getP(q.pid);
-    nsBody.innerHTML = `
-      <div class="ns-name">${p.name}</div>
-      <div class="ns-divider"><div class="line"></div><div class="dot"></div><div class="line"></div></div>
-      <div class="ns-token-label">TOKEN NUMBER</div>
-      <div class="ns-token-num">${q.tokenNo||'—'}</div>
-    `;
-  } else {
-    nsBody.innerHTML = `<div class="ns-empty"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h7a2 2 0 002-2v-5"/><path d="M9 3a2 2 0 012-2h2a2 2 0 012 2v2H9V3z"/><line x1="7" y1="11" x2="13" y2="11"/><line x1="7" y1="15" x2="11" y2="15"/><circle cx="17" cy="17" r="3"/><line x1="19.5" y1="19.5" x2="22" y2="22"/></svg><div style="font-size:18px;font-weight:600;color:#94A3B8;margin-top:10px">No active consultation</div></div>`;
-  }
-
-  // Next token + waiting list
-  const listEl = document.getElementById('waiting-list');
-
-  if(!waiting.length){
-    listEl.innerHTML = `<div class="waiting-empty"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h7a2 2 0 002-2v-5"/><path d="M9 3a2 2 0 012-2h2a2 2 0 012 2v2H9V3z"/><line x1="7" y1="11" x2="13" y2="11"/><line x1="7" y1="15" x2="11" y2="15"/><circle cx="17" cy="17" r="3"/><line x1="19.5" y1="19.5" x2="22" y2="22"/></svg><div style="font-size:15px;font-weight:600;color:#94A3B8;margin-top:8px">Queue is empty</div></div>`;
-    return;
-  }
-
-  listEl.innerHTML = waiting.map((q,i)=>{
-    const p = getP(q.pid);
-    const colorClass = TOKEN_COLORS[i % TOKEN_COLORS.length];
-    return `<div class="waiting-row">
-      <div class="waiting-num ${colorClass}">${q.tokenNo||'—'}</div>
-      <div class="waiting-icon">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-      </div>
-      <div class="waiting-name">${p.name}</div>
-      <svg class="waiting-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
-    </div>`;
-  }).join('');
-}
-
-function startListeners(){
-  window._fsdb.collection('patients').onSnapshot(snap=>{
-    _patientsCache = snap.docs.map(d=>d.data());
-    renderQueue();
-  });
-  window._fsdb.collection('queue').onSnapshot(snap=>{
-    _queueCache = snap.docs.map(d=>d.data());
-    renderQueue();
-  });
-  // Settings (clinic name + logo)
-  window._fsdb.collection('settings').doc('rx_settings').get().then(doc=>{
-    if(!doc.exists) return;
-    try{
-      const s = JSON.parse(doc.data().value);
-      if(s.clinicName) document.getElementById('clinic-name').textContent = s.clinicName;
-    }catch(e){}
-  });
-
-  // Polling fallback every 5s
-  setInterval(async ()=>{
-    try{
-      const psnap = await window._fsdb.collection('patients').get();
-      _patientsCache = psnap.docs.map(d=>d.data());
-      const qsnap = await window._fsdb.collection('queue').get();
-      _queueCache = qsnap.docs.map(d=>d.data());
-      renderQueue();
-    }catch(e){}
-  }, 5000);
-}
-
-// Clock
-function updateClock(){
-  const now = new Date();
-  let h = now.getHours();
-  const m = String(now.getMinutes()).padStart(2,'0');
-  const ampm = h >= 12 ? 'PM' : 'AM';
-  h = h % 12; h = h ? h : 12;
-  document.getElementById('clock-time').textContent = `${h}:${m}`;
-  document.getElementById('clock-ampm').textContent = ampm;
-  document.getElementById('clock-date').textContent = now.toLocaleDateString('en-IN',{day:'2-digit',month:'long',year:'numeric',weekday:'long'});
-}
-updateClock();
-setInterval(updateClock, 1000*10);
-
-// Logo from localStorage-synced image element of main app — fallback used if not present
-const logoImg = document.getElementById('clinic-logo');
-const logoFallback = document.getElementById('logo-fallback');
-logoImg.onerror = ()=>{ logoImg.style.display='none'; logoFallback.style.display='flex'; };
-logoImg.onload = ()=>{ logoImg.style.display='block'; logoFallback.style.display='none'; };
-</script>
 </body>
 </html>
   .ns-divider{display:flex;align-items:center;gap:14px;margin:22px 0;width:60%}
@@ -1078,134 +735,6 @@ logoImg.onload = ()=>{ logoImg.style.display='block'; logoFallback.style.display
 </div>
 
 <!-- Firebase -->
-<script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-app-compat.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-firestore-compat.min.js"></script>
-<script>
-window._fsReady = false;
-function initFirebase(){
-  try{
-    if(typeof firebase === 'undefined'){ console.warn('Firebase SDK not loaded'); return; }
-    if(!firebase.apps.length){
-      firebase.initializeApp({
-        apiKey:"AIzaSyDOSiwoPL641ZzoSTW7BY4YlOI0Xyl57DM",
-        authDomain:"shree-childrens-clinic.firebaseapp.com",
-        projectId:"shree-childrens-clinic",
-        storageBucket:"shree-childrens-clinic.firebasestorage.app",
-        messagingSenderId:"730635581012",
-        appId:"1:730635581012:web:ac6ebe3500efb622abdfc1"
-      });
-    }
-    window._fsdb = firebase.firestore();
-    window._fsReady = true;
-    console.log('Firebase ready');
-    startListeners();
-  }catch(e){ console.warn('Firebase init failed', e); }
-}
-if(document.readyState==='loading'){ document.addEventListener('DOMContentLoaded', initFirebase); }
-else{ initFirebase(); }
-
-let _patientsCache = [];
-let _queueCache = [];
-
-function todayStr(){ return new Date().toISOString().slice(0,10); }
-
-function getP(pid){ return _patientsCache.find(p=>p.id===pid) || {name:'Unknown'}; }
-
-const TOKEN_COLORS = ['token-color-1','token-color-2','token-color-3','token-color-4','token-color-5','token-color-6'];
-
-function renderQueue(){
-  const today = todayStr();
-  const todayQueue = _queueCache.filter(q=>q.date===today);
-  const inConsult = todayQueue.filter(q=>q.status==='in-consultation');
-  const waiting = todayQueue.filter(q=>q.status==='waiting').sort((a,b)=>(a.tokenNo||0)-(b.tokenNo||0));
-
-  // Now serving
-  const nsBody = document.getElementById('now-serving-body');
-  if(inConsult.length){
-    const q = inConsult[0];
-    const p = getP(q.pid);
-    nsBody.innerHTML = `
-      <div class="ns-name">${p.name}</div>
-      <div class="ns-divider"><div class="line"></div><div class="dot"></div><div class="line"></div></div>
-      <div class="ns-token-label">TOKEN NUMBER</div>
-      <div class="ns-token-num">${q.tokenNo||'—'}</div>
-    `;
-  } else {
-    nsBody.innerHTML = `<div class="ns-empty"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h7a2 2 0 002-2v-5"/><path d="M9 3a2 2 0 012-2h2a2 2 0 012 2v2H9V3z"/><line x1="7" y1="11" x2="13" y2="11"/><line x1="7" y1="15" x2="11" y2="15"/><circle cx="17" cy="17" r="3"/><line x1="19.5" y1="19.5" x2="22" y2="22"/></svg><div style="font-size:18px;font-weight:600;color:#94A3B8;margin-top:10px">No active consultation</div></div>`;
-  }
-
-  // Next token + waiting list
-  const listEl = document.getElementById('waiting-list');
-
-  if(!waiting.length){
-    listEl.innerHTML = `<div class="waiting-empty"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h7a2 2 0 002-2v-5"/><path d="M9 3a2 2 0 012-2h2a2 2 0 012 2v2H9V3z"/><line x1="7" y1="11" x2="13" y2="11"/><line x1="7" y1="15" x2="11" y2="15"/><circle cx="17" cy="17" r="3"/><line x1="19.5" y1="19.5" x2="22" y2="22"/></svg><div style="font-size:15px;font-weight:600;color:#94A3B8;margin-top:8px">Queue is empty</div></div>`;
-    return;
-  }
-
-  listEl.innerHTML = waiting.map((q,i)=>{
-    const p = getP(q.pid);
-    const colorClass = TOKEN_COLORS[i % TOKEN_COLORS.length];
-    return `<div class="waiting-row">
-      <div class="waiting-num ${colorClass}">${q.tokenNo||'—'}</div>
-      <div class="waiting-icon">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-      </div>
-      <div class="waiting-name">${p.name}</div>
-      <svg class="waiting-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
-    </div>`;
-  }).join('');
-}
-
-function startListeners(){
-  window._fsdb.collection('patients').onSnapshot(snap=>{
-    _patientsCache = snap.docs.map(d=>d.data());
-    renderQueue();
-  });
-  window._fsdb.collection('queue').onSnapshot(snap=>{
-    _queueCache = snap.docs.map(d=>d.data());
-    renderQueue();
-  });
-  // Settings (clinic name + logo)
-  window._fsdb.collection('settings').doc('rx_settings').get().then(doc=>{
-    if(!doc.exists) return;
-    try{
-      const s = JSON.parse(doc.data().value);
-      if(s.clinicName) document.getElementById('clinic-name').textContent = s.clinicName;
-    }catch(e){}
-  });
-
-  // Polling fallback every 5s
-  setInterval(async ()=>{
-    try{
-      const psnap = await window._fsdb.collection('patients').get();
-      _patientsCache = psnap.docs.map(d=>d.data());
-      const qsnap = await window._fsdb.collection('queue').get();
-      _queueCache = qsnap.docs.map(d=>d.data());
-      renderQueue();
-    }catch(e){}
-  }, 5000);
-}
-
-// Clock
-function updateClock(){
-  const now = new Date();
-  let h = now.getHours();
-  const m = String(now.getMinutes()).padStart(2,'0');
-  const ampm = h >= 12 ? 'PM' : 'AM';
-  h = h % 12; h = h ? h : 12;
-  document.getElementById('clock-time').textContent = `${h}:${m}`;
-  document.getElementById('clock-ampm').textContent = ampm;
-  document.getElementById('clock-date').textContent = now.toLocaleDateString('en-IN',{day:'2-digit',month:'long',year:'numeric',weekday:'long'});
-}
-updateClock();
-setInterval(updateClock, 1000*10);
-
-// Logo from localStorage-synced image element of main app — fallback used if not present
-const logoImg = document.getElementById('clinic-logo');
-const logoFallback = document.getElementById('logo-fallback');
-logoImg.onerror = ()=>{ logoImg.style.display='none'; logoFallback.style.display='flex'; };
-logoImg.onload = ()=>{ logoImg.style.display='block'; logoFallback.style.display='none'; };
-</script>
 </body>
 </html>
   .ns-divider{display:flex;align-items:center;gap:14px;margin:22px 0;width:60%}
@@ -1309,134 +838,6 @@ logoImg.onload = ()=>{ logoImg.style.display='block'; logoFallback.style.display
 </div>
 
 <!-- Firebase -->
-<script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-app-compat.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-firestore-compat.min.js"></script>
-<script>
-window._fsReady = false;
-function initFirebase(){
-  try{
-    if(typeof firebase === 'undefined'){ console.warn('Firebase SDK not loaded'); return; }
-    if(!firebase.apps.length){
-      firebase.initializeApp({
-        apiKey:"AIzaSyDOSiwoPL641ZzoSTW7BY4YlOI0Xyl57DM",
-        authDomain:"shree-childrens-clinic.firebaseapp.com",
-        projectId:"shree-childrens-clinic",
-        storageBucket:"shree-childrens-clinic.firebasestorage.app",
-        messagingSenderId:"730635581012",
-        appId:"1:730635581012:web:ac6ebe3500efb622abdfc1"
-      });
-    }
-    window._fsdb = firebase.firestore();
-    window._fsReady = true;
-    console.log('Firebase ready');
-    startListeners();
-  }catch(e){ console.warn('Firebase init failed', e); }
-}
-if(document.readyState==='loading'){ document.addEventListener('DOMContentLoaded', initFirebase); }
-else{ initFirebase(); }
-
-let _patientsCache = [];
-let _queueCache = [];
-
-function todayStr(){ return new Date().toISOString().slice(0,10); }
-
-function getP(pid){ return _patientsCache.find(p=>p.id===pid) || {name:'Unknown'}; }
-
-const TOKEN_COLORS = ['token-color-1','token-color-2','token-color-3','token-color-4','token-color-5','token-color-6'];
-
-function renderQueue(){
-  const today = todayStr();
-  const todayQueue = _queueCache.filter(q=>q.date===today);
-  const inConsult = todayQueue.filter(q=>q.status==='in-consultation');
-  const waiting = todayQueue.filter(q=>q.status==='waiting').sort((a,b)=>(a.tokenNo||0)-(b.tokenNo||0));
-
-  // Now serving
-  const nsBody = document.getElementById('now-serving-body');
-  if(inConsult.length){
-    const q = inConsult[0];
-    const p = getP(q.pid);
-    nsBody.innerHTML = `
-      <div class="ns-name">${p.name}</div>
-      <div class="ns-divider"><div class="line"></div><div class="dot"></div><div class="line"></div></div>
-      <div class="ns-token-label">TOKEN NUMBER</div>
-      <div class="ns-token-num">${q.tokenNo||'—'}</div>
-    `;
-  } else {
-    nsBody.innerHTML = `<div class="ns-empty"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h7a2 2 0 002-2v-5"/><path d="M9 3a2 2 0 012-2h2a2 2 0 012 2v2H9V3z"/><line x1="7" y1="11" x2="13" y2="11"/><line x1="7" y1="15" x2="11" y2="15"/><circle cx="17" cy="17" r="3"/><line x1="19.5" y1="19.5" x2="22" y2="22"/></svg><div style="font-size:18px;font-weight:600;color:#94A3B8;margin-top:10px">No active consultation</div></div>`;
-  }
-
-  // Next token + waiting list
-  const listEl = document.getElementById('waiting-list');
-
-  if(!waiting.length){
-    listEl.innerHTML = `<div class="waiting-empty"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h7a2 2 0 002-2v-5"/><path d="M9 3a2 2 0 012-2h2a2 2 0 012 2v2H9V3z"/><line x1="7" y1="11" x2="13" y2="11"/><line x1="7" y1="15" x2="11" y2="15"/><circle cx="17" cy="17" r="3"/><line x1="19.5" y1="19.5" x2="22" y2="22"/></svg><div style="font-size:15px;font-weight:600;color:#94A3B8;margin-top:8px">Queue is empty</div></div>`;
-    return;
-  }
-
-  listEl.innerHTML = waiting.map((q,i)=>{
-    const p = getP(q.pid);
-    const colorClass = TOKEN_COLORS[i % TOKEN_COLORS.length];
-    return `<div class="waiting-row">
-      <div class="waiting-num ${colorClass}">${q.tokenNo||'—'}</div>
-      <div class="waiting-icon">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-      </div>
-      <div class="waiting-name">${p.name}</div>
-      <svg class="waiting-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
-    </div>`;
-  }).join('');
-}
-
-function startListeners(){
-  window._fsdb.collection('patients').onSnapshot(snap=>{
-    _patientsCache = snap.docs.map(d=>d.data());
-    renderQueue();
-  });
-  window._fsdb.collection('queue').onSnapshot(snap=>{
-    _queueCache = snap.docs.map(d=>d.data());
-    renderQueue();
-  });
-  // Settings (clinic name + logo)
-  window._fsdb.collection('settings').doc('rx_settings').get().then(doc=>{
-    if(!doc.exists) return;
-    try{
-      const s = JSON.parse(doc.data().value);
-      if(s.clinicName) document.getElementById('clinic-name').textContent = s.clinicName;
-    }catch(e){}
-  });
-
-  // Polling fallback every 5s
-  setInterval(async ()=>{
-    try{
-      const psnap = await window._fsdb.collection('patients').get();
-      _patientsCache = psnap.docs.map(d=>d.data());
-      const qsnap = await window._fsdb.collection('queue').get();
-      _queueCache = qsnap.docs.map(d=>d.data());
-      renderQueue();
-    }catch(e){}
-  }, 5000);
-}
-
-// Clock
-function updateClock(){
-  const now = new Date();
-  let h = now.getHours();
-  const m = String(now.getMinutes()).padStart(2,'0');
-  const ampm = h >= 12 ? 'PM' : 'AM';
-  h = h % 12; h = h ? h : 12;
-  document.getElementById('clock-time').textContent = `${h}:${m}`;
-  document.getElementById('clock-ampm').textContent = ampm;
-  document.getElementById('clock-date').textContent = now.toLocaleDateString('en-IN',{day:'2-digit',month:'long',year:'numeric',weekday:'long'});
-}
-updateClock();
-setInterval(updateClock, 1000*10);
-
-// Logo from localStorage-synced image element of main app — fallback used if not present
-const logoImg = document.getElementById('clinic-logo');
-const logoFallback = document.getElementById('logo-fallback');
-logoImg.onerror = ()=>{ logoImg.style.display='none'; logoFallback.style.display='flex'; };
-logoImg.onload = ()=>{ logoImg.style.display='block'; logoFallback.style.display='none'; };
-</script>
 </body>
 </html>
   .ns-divider{display:flex;align-items:center;gap:14px;margin:22px 0;width:60%}
@@ -1540,133 +941,5 @@ logoImg.onload = ()=>{ logoImg.style.display='block'; logoFallback.style.display
 </div>
 
 <!-- Firebase -->
-<script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-app-compat.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/firebase@9.23.0/firebase-firestore-compat.min.js"></script>
-<script>
-window._fsReady = false;
-function initFirebase(){
-  try{
-    if(typeof firebase === 'undefined'){ console.warn('Firebase SDK not loaded'); return; }
-    if(!firebase.apps.length){
-      firebase.initializeApp({
-        apiKey:"AIzaSyDOSiwoPL641ZzoSTW7BY4YlOI0Xyl57DM",
-        authDomain:"shree-childrens-clinic.firebaseapp.com",
-        projectId:"shree-childrens-clinic",
-        storageBucket:"shree-childrens-clinic.firebasestorage.app",
-        messagingSenderId:"730635581012",
-        appId:"1:730635581012:web:ac6ebe3500efb622abdfc1"
-      });
-    }
-    window._fsdb = firebase.firestore();
-    window._fsReady = true;
-    console.log('Firebase ready');
-    startListeners();
-  }catch(e){ console.warn('Firebase init failed', e); }
-}
-if(document.readyState==='loading'){ document.addEventListener('DOMContentLoaded', initFirebase); }
-else{ initFirebase(); }
-
-let _patientsCache = [];
-let _queueCache = [];
-
-function todayStr(){ return new Date().toISOString().slice(0,10); }
-
-function getP(pid){ return _patientsCache.find(p=>p.id===pid) || {name:'Unknown'}; }
-
-const TOKEN_COLORS = ['token-color-1','token-color-2','token-color-3','token-color-4','token-color-5','token-color-6'];
-
-function renderQueue(){
-  const today = todayStr();
-  const todayQueue = _queueCache.filter(q=>q.date===today);
-  const inConsult = todayQueue.filter(q=>q.status==='in-consultation');
-  const waiting = todayQueue.filter(q=>q.status==='waiting').sort((a,b)=>(a.tokenNo||0)-(b.tokenNo||0));
-
-  // Now serving
-  const nsBody = document.getElementById('now-serving-body');
-  if(inConsult.length){
-    const q = inConsult[0];
-    const p = getP(q.pid);
-    nsBody.innerHTML = `
-      <div class="ns-name">${p.name}</div>
-      <div class="ns-divider"><div class="line"></div><div class="dot"></div><div class="line"></div></div>
-      <div class="ns-token-label">TOKEN NUMBER</div>
-      <div class="ns-token-num">${q.tokenNo||'—'}</div>
-    `;
-  } else {
-    nsBody.innerHTML = `<div class="ns-empty"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h7a2 2 0 002-2v-5"/><path d="M9 3a2 2 0 012-2h2a2 2 0 012 2v2H9V3z"/><line x1="7" y1="11" x2="13" y2="11"/><line x1="7" y1="15" x2="11" y2="15"/><circle cx="17" cy="17" r="3"/><line x1="19.5" y1="19.5" x2="22" y2="22"/></svg><div style="font-size:18px;font-weight:600;color:#94A3B8;margin-top:10px">No active consultation</div></div>`;
-  }
-
-  // Next token + waiting list
-  const listEl = document.getElementById('waiting-list');
-
-  if(!waiting.length){
-    listEl.innerHTML = `<div class="waiting-empty"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h7a2 2 0 002-2v-5"/><path d="M9 3a2 2 0 012-2h2a2 2 0 012 2v2H9V3z"/><line x1="7" y1="11" x2="13" y2="11"/><line x1="7" y1="15" x2="11" y2="15"/><circle cx="17" cy="17" r="3"/><line x1="19.5" y1="19.5" x2="22" y2="22"/></svg><div style="font-size:15px;font-weight:600;color:#94A3B8;margin-top:8px">Queue is empty</div></div>`;
-    return;
-  }
-
-  listEl.innerHTML = waiting.map((q,i)=>{
-    const p = getP(q.pid);
-    const colorClass = TOKEN_COLORS[i % TOKEN_COLORS.length];
-    return `<div class="waiting-row">
-      <div class="waiting-num ${colorClass}">${q.tokenNo||'—'}</div>
-      <div class="waiting-icon">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-      </div>
-      <div class="waiting-name">${p.name}</div>
-      <svg class="waiting-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
-    </div>`;
-  }).join('');
-}
-
-function startListeners(){
-  window._fsdb.collection('patients').onSnapshot(snap=>{
-    _patientsCache = snap.docs.map(d=>d.data());
-    renderQueue();
-  });
-  window._fsdb.collection('queue').onSnapshot(snap=>{
-    _queueCache = snap.docs.map(d=>d.data());
-    renderQueue();
-  });
-  // Settings (clinic name + logo)
-  window._fsdb.collection('settings').doc('rx_settings').get().then(doc=>{
-    if(!doc.exists) return;
-    try{
-      const s = JSON.parse(doc.data().value);
-      if(s.clinicName) document.getElementById('clinic-name').textContent = s.clinicName;
-    }catch(e){}
-  });
-
-  // Polling fallback every 5s
-  setInterval(async ()=>{
-    try{
-      const psnap = await window._fsdb.collection('patients').get();
-      _patientsCache = psnap.docs.map(d=>d.data());
-      const qsnap = await window._fsdb.collection('queue').get();
-      _queueCache = qsnap.docs.map(d=>d.data());
-      renderQueue();
-    }catch(e){}
-  }, 5000);
-}
-
-// Clock
-function updateClock(){
-  const now = new Date();
-  let h = now.getHours();
-  const m = String(now.getMinutes()).padStart(2,'0');
-  const ampm = h >= 12 ? 'PM' : 'AM';
-  h = h % 12; h = h ? h : 12;
-  document.getElementById('clock-time').textContent = `${h}:${m}`;
-  document.getElementById('clock-ampm').textContent = ampm;
-  document.getElementById('clock-date').textContent = now.toLocaleDateString('en-IN',{day:'2-digit',month:'long',year:'numeric',weekday:'long'});
-}
-updateClock();
-setInterval(updateClock, 1000*10);
-
-// Logo from localStorage-synced image element of main app — fallback used if not present
-const logoImg = document.getElementById('clinic-logo');
-const logoFallback = document.getElementById('logo-fallback');
-logoImg.onerror = ()=>{ logoImg.style.display='none'; logoFallback.style.display='flex'; };
-logoImg.onload = ()=>{ logoImg.style.display='block'; logoFallback.style.display='none'; };
-</script>
 </body>
 </html>
