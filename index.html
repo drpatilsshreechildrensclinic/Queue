@@ -90,7 +90,7 @@
 <div id="display-login" style="display:none;position:fixed;inset:0;z-index:9999;background:#EFF6FF;align-items:center;justify-content:center;font-family:inherit">
   <div style="background:#fff;border:1px solid #DBEAFE;border-radius:16px;padding:32px 36px;box-shadow:0 10px 30px rgba(37,99,235,.12);width:min(360px,90vw);text-align:center">
     <div style="font-size:20px;font-weight:800;color:#1E3A8A;margin-bottom:6px">Queue Display</div>
-    <div style="font-size:13px;color:#64748B;margin-bottom:18px">Display चा password टाका (फक्त एकदाच)</div>
+    <div style="font-size:13px;color:#64748B;margin-bottom:18px">Enter the display password (one time only)</div>
     <input id="dl-pass" type="password" placeholder="Password" onkeydown="if(event.key==='Enter')displayLogin()" style="width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid #CBD5E1;border-radius:10px;font-size:15px;margin-bottom:10px"/>
     <div id="dl-err" style="color:#DC2626;font-size:13px;min-height:18px;margin-bottom:8px"></div>
     <button id="dl-btn" onclick="displayLogin()" style="width:100%;padding:12px;border:0;border-radius:10px;background:#2563EB;color:#fff;font-size:15px;font-weight:700;cursor:pointer">Start Display</button>
@@ -211,7 +211,7 @@ async function displayLogin(){
     await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
     await auth.signInWithEmailAndPassword(DISPLAY_EMAIL, pass);
   }catch(e){
-    err.textContent = (e && e.code==='auth/network-request-failed') ? 'Internet नाही. पुन्हा प्रयत्न करा.' : 'चुकीचा password.';
+    err.textContent = (e && e.code==='auth/network-request-failed') ? 'No internet. Please try again.' : 'Wrong password.';
   }finally{ btn.disabled=false; btn.textContent='Start Display'; }
 }
 
