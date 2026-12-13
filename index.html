@@ -176,6 +176,7 @@ function initFirebase(){
       });
     }
     window._fsdb = firebase.firestore();
+    try{ window._fsdb.settings({experimentalAutoDetectLongPolling:true, merge:true}); }catch(e){}
     window._fsReady = true;
     console.log('Firebase ready');
     startAfterAuth();
@@ -285,16 +286,7 @@ function startListeners(){
     }catch(e){}
   });
 
-  // Polling fallback every 5s
-  setInterval(async ()=>{
-    try{
-      const psnap = await window._fsdb.collection('patients').get();
-      _patientsCache = psnap.docs.map(d=>d.data());
-      const qsnap = await window._fsdb.collection('queue').get();
-      _queueCache = qsnap.docs.map(d=>d.data());
-      renderQueue();
-    }catch(e){}
-  }, 5000);
+  // (5s polling काढलं — real-time listeners पुरेसे; Firebase quota वाचतो)
 }
 
 // Clock
