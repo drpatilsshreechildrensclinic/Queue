@@ -166,7 +166,8 @@ window._fsReady = false;
 function initFirebase(){
   try{
     if(typeof firebase === 'undefined'){ console.warn('Firebase SDK not loaded'); return; }
-    if(!firebase.apps.length){
+    // Display चं login clinic app पासून वेगळं ठेवा (नाहीतर एकाच browser मध्ये clinic app display ला logout करतं)
+    if(!firebase.apps.some(a=>a.name==='display')){
       firebase.initializeApp({
         apiKey:"AIzaSyDOSiwoPL641ZzoSTW7BY4YlOI0Xyl57DM",
         authDomain:"shree-childrens-clinic.firebaseapp.com",
@@ -174,9 +175,9 @@ function initFirebase(){
         storageBucket:"shree-childrens-clinic.firebasestorage.app",
         messagingSenderId:"730635581012",
         appId:"1:730635581012:web:ac6ebe3500efb622abdfc1"
-      });
+      }, 'display');
     }
-    window._fsdb = firebase.firestore();
+    window._fsdb = firebase.app('display').firestore();
     try{ window._fsdb.settings({experimentalAutoDetectLongPolling:true, merge:true}); }catch(e){}
     window._fsReady = true;
     console.log('Firebase ready');
@@ -191,7 +192,7 @@ const DISPLAY_EMAIL = 'dr.patilsshreechildrensclinic+display@gmail.com';
 let _listenersStarted = false;
 function startAfterAuth(){
   if(!firebase.auth){ startListeners(); return; }
-  const auth = firebase.auth();
+  const auth = firebase.app('display').auth();
   auth.onAuthStateChanged(user=>{
     const ov = document.getElementById('display-login');
     if(user){
@@ -209,7 +210,7 @@ async function displayLogin(){
   const btn = document.getElementById('dl-btn');
   err.textContent=''; btn.disabled=true; btn.textContent='...';
   try{
-    const auth = firebase.auth();
+    const auth = firebase.app('display').auth();
     await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
     await auth.signInWithEmailAndPassword(DISPLAY_EMAIL, pass);
     document.getElementById('dl-show').checked=false; document.getElementById('dl-pass').type='password';
