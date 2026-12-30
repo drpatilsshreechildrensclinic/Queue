@@ -92,6 +92,7 @@
     <div style="font-size:20px;font-weight:800;color:#1E3A8A;margin-bottom:6px">Queue Display</div>
     <div style="font-size:13px;color:#64748B;margin-bottom:18px">Enter the display password (one time only)</div>
     <input id="dl-pass" type="password" placeholder="Password" onkeydown="if(event.key==='Enter')displayLogin()" style="width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid #CBD5E1;border-radius:10px;font-size:15px;margin-bottom:10px"/>
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#64748B;cursor:pointer;margin-bottom:4px"><input type="checkbox" id="dl-show" onchange="document.getElementById('dl-pass').type=this.checked?'text':'password'" style="width:16px;height:16px;accent-color:#2563EB"/>Show password</label>
     <div id="dl-err" style="color:#DC2626;font-size:13px;min-height:18px;margin-bottom:8px"></div>
     <button id="dl-btn" onclick="displayLogin()" style="width:100%;padding:12px;border:0;border-radius:10px;background:#2563EB;color:#fff;font-size:15px;font-weight:700;cursor:pointer">Start Display</button>
   </div>
@@ -211,6 +212,7 @@ async function displayLogin(){
     const auth = firebase.auth();
     await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
     await auth.signInWithEmailAndPassword(DISPLAY_EMAIL, pass);
+    document.getElementById('dl-show').checked=false; document.getElementById('dl-pass').type='password';
   }catch(e){
     err.textContent = (e && e.code==='auth/network-request-failed') ? 'No internet. Please try again.' : 'Wrong password.';
   }finally{ btn.disabled=false; btn.textContent='Start Display'; }
